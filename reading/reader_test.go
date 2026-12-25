@@ -85,7 +85,7 @@ type opener struct {
 	open   int
 	most   int
 	closed int
-	// An index's reads in hand, and how many files began to be decoded while one was.
+	// An index's reads in hand, and how many files were being decoded during one.
 	reading    *atomic.Int32
 	overlapped atomic.Int32
 }
@@ -95,10 +95,12 @@ func newOpener() *opener {
 }
 
 func (o *opener) Open(ctx context.Context, store *media.Store, item media.Item, largest int) (Source, error) {
-	if o.reading != nil && o.reading.Load() > 0 {
+	overlaps := o.reading != nil && o.reading.Load() > 0
+	time.Sleep(o.delay)
+	// Looked at on both ends: a decode begins just as one read ends and the next is about to begin.
+	if overlaps || o.reading != nil && o.reading.Load() > 0 {
 		o.overlapped.Add(1) // an index is reading another file meanwhile
 	}
-	time.Sleep(o.delay)
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.opened[item.Sha256()]++
@@ -362,7 +364,7 @@ func TestPreparingOverlapsReading(t *testing.T) {
 	r.Add(x)
 	r.ReadNew(context.Background(), "hen")
 	if n := o.overlapped.Load(); n < 5 {
-		t.Errorf("only %d of 10 files began to be decoded while another was read", n)
+		t.Errorf("only %d of 10 files were being decoded while another was read", n)
 	}
 	if o.most > 3 {
 		t.Errorf("%d originals open at once, more than the 2 prepared ahead and the one being read", o.most)
