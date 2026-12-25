@@ -35,6 +35,9 @@ the upload and sync design agreed with the owner. The docs here describe what is
   and finding a peer whose address changes (package `discovery`: server ids, addresses published in the BitTorrent
   DHT, no relay; package `portmap`: the server opens its port on the router with UPnP or NAT-PMP), and swaps set
   up from the phones (`swap.go`, `graph/schema/swaps.graphql`): each user's own peers, never another user's.
+- [docs/talk.md](docs/talk.md): a user's Talk account kept in their data folder: connecting (`talkInvite`, the certificate
+  with OU `journal-talk` that reaches only `/talk/`, package `talk`), the sidecar's `talk`, and keeping one file of a
+  preview, its original and a photo without its location (`media/talk.go`).
 - [docs/install.md](docs/install.md): the Windows installer (`installer/journal-server.iss`, `scripts/release.sh`; it
   ships ONNX Runtime, libvips and ffmpeg and installs silently, for the Microsoft Store: `setup --ask`,
   `scripts/bundle-libraries`, `scripts/store-installer.ps1`),
@@ -145,7 +148,7 @@ ffprobe, WAV to FLAC) for the import and uploads alike. `keepjxl.go` keeps JPEG 
 files there, uploads before placing, `JPEGOf` makes the JPEG again; `jxl.go` checks every one comes back byte for
 byte): the JPEG XL has its own sha256 and names the JPEG in `encodedFrom`, as a WAV's FLAC does, so `Store.Find`, the
 feed (the JPEG as deleted), verify, `/media`, the indexes (`reading.Carrier`) and face search (`people.current`) all
-answer the JPEG's sha256. It is the one place an original is replaced; `indexItem` drops the JPEG. HTTP handlers for
+answer the JPEG's sha256. It and `talk.go` (a Talk preview gives way to its original) are the only places a file is replaced; `indexItem` drops the JPEG. HTTP handlers for
 upload/original/preview/verify are in `http.go` and `verify.go`. Previews: `previewspec.go` parses and plans a
 request, `preview.go` makes previews with libvips (NumCPU/2 at once), inside the server through `vipslib*.go`
 (purego, fixed-argument calls only: an operation built by name and its properties; `vips.exe` as the fallback for

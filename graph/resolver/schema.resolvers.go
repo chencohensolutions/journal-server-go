@@ -147,6 +147,7 @@ func (r *queryResolver) ServerInfo(ctx context.Context) (*model.ServerInfo, erro
 		// A photo's camera is read with libvips (a video's with ffprobe), when it arrives.
 		Cameras:      r.Previews != nil && r.Previews.Available(),
 		SoundFolders: true,
+		Talk:         r.TalkSetup != nil,
 	}, nil
 }
 

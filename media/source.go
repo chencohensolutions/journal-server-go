@@ -34,7 +34,7 @@ const folderPrefix = "folder:"
 
 // knownApps are the apps the rule knows, spelled as they are shown: a folder kind of one of them is always named so,
 // whatever case its files' folders had.
-var knownApps = []string{"WhatsApp", "Telegram", "Signal", "Facebook", "Messenger", "Snapchat"}
+var knownApps = []string{"Talk", "WhatsApp", "Telegram", "Signal", "Facebook", "Messenger", "Snapchat"}
 
 // FolderSource is the kind of a folder by its name: a name like a fixed id ("Camera", "Screenshots", "Other") is
 // that kind, and any other name is "folder:" and the name in lower case ("Dine-Out" is folder:dine-out). "" for a
@@ -192,7 +192,7 @@ var datedFolder = regexp.MustCompile(`(?i)^(photos from )?[\d\s._-]+$`)
 // device's deviceFolder), its camera tags and what the device sent (sentFrom, or source on a file placed before
 // sentFrom was kept), the source it has now (for a sound recording), the user's cameras, and kinds: the folder kinds
 // the user's other files take and the sound folders the user marked (Store.FolderKinds; nil is a library without
-// any). The first that matches:
+// any). The first that matches, after a file Talk delivered, which is always folder:talk whatever its name:
 //
 //  1. a screenshot's name: screenshots, with the app on screen when the name has one (app; nil otherwise); a screen
 //     recording's name: screenshots;
@@ -248,6 +248,9 @@ const (
 // to the minimum, and whether the import's folder gave it.
 func sourceOf(facts Facts, cameras CameraMarks, sound SoundFolderMarks) (source string, app *string, step int) {
 	name := facts.FileName
+	if facts.FromTalk() {
+		return SourceTalk, nil, stepOther
+	}
 	if a, ok := ScreenshotApp(name); ok {
 		if a != "" {
 			return SourceScreenshots, &a, stepOther
@@ -415,7 +418,7 @@ func soundSourceOf(facts Facts, uploaded bool, sound SoundFolderMarks) string {
 // folder. Never WhatsApp's or a camera's; "" for a file that isn't a sound recording, a WhatsApp voice message (by
 // its name or source: no mark moves it), or one without a folder.
 func SoundFolderOf(facts Facts) string {
-	if facts.Kind != KindAudio || IsWhatsAppName(facts.FileName) || facts.Source != nil && SameSource(*facts.Source, SourceWhatsApp) {
+	if facts.Kind != KindAudio || facts.FromTalk() || IsWhatsAppName(facts.FileName) || facts.Source != nil && SameSource(*facts.Source, SourceWhatsApp) {
 		return ""
 	}
 	// A folder kind other than WhatsApp's, from a folder that isn't a camera's (told by its spelling as found).

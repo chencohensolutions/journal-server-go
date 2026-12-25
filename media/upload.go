@@ -53,6 +53,13 @@ type UploadRequest struct {
 	EncodedFrom  *EncodedFrom `json:"encodedFrom,omitempty"`
 	// The camera that took it, read from the file before the turn (ReadCamera; the import passes what it read).
 	Camera *Camera `json:"camera,omitempty"`
+	// The same file without its location, as Android gives it to other apps (Talk): what a phone's backup says of a photo
+	// or video that has one.
+	WithoutLocation *WithoutLocation `json:"withoutLocation,omitempty"`
+	// Set on a file Talk delivers (talk.go), never by a device.
+	Talk *Talk `json:"-"`
+	// The files from Talk this one takes the place of (replacedBy), found before the turn.
+	replaces []string
 	// Set by an import: the folder kinds counted once for its run (Store.FolderKinds and the run's files), which
 	// SourceOf decides its files by. Without it an import counts the store's files for each file.
 	FolderKinds *FolderKinds `json:"-"`
@@ -77,6 +84,9 @@ func (r UploadRequest) validate() error {
 		return &InvalidRequestError{"mimeType must look like image/jpeg"}
 	case r.Folder != nil && (len(*r.Folder) > 500 || strings.ContainsFunc(*r.Folder, unicode.IsControl)):
 		return &InvalidRequestError{"folder must be at most 500 characters, without control characters"}
+	}
+	if w := r.WithoutLocation; w != nil && (!IsSha256(w.Sha256) || w.Sha256 == r.Sha256 || w.Size <= 0) {
+		return &InvalidRequestError{"withoutLocation must be another file's sha256 and size"}
 	}
 	for name, ref := range map[string]*string{"versionOf": r.VersionOf, "pairedWith": r.PairedWith} {
 		if ref != nil && (!IsSha256(*ref) || *ref == r.Sha256) {
@@ -157,6 +167,10 @@ func (s *Store) StartUpload(req UploadRequest) (StartResult, error) {
 				return StartResult{}, err
 			}
 			return StartResult{Existing: updated}, nil
+		}
+		if item.isWhole(req.Sha256) && (item.awaitsOwner() || req.WithoutLocation != nil && item.Sidecar.Facts.WithoutLocation == nil) {
+			updated, err := s.learnFromDevice(item, req)
+			return StartResult{Existing: updated}, err
 		}
 		return StartResult{Existing: &item}, nil
 	}
@@ -268,44 +282,9 @@ func (s *Store) WriteChunk(sha string, start, total int64, body io.Reader, lengt
 	if total != session.Request.Size {
 		return ChunkResult{}, ErrSizeMismatch
 	}
-	if start < 0 || length <= 0 || start+length > total {
-		return ChunkResult{}, ErrBadRange
-	}
-
-	partial, err := os.OpenFile(s.partialPath(sha), os.O_WRONLY, 0)
-	if err != nil {
-		return ChunkResult{}, ErrNoUpload
-	}
-	info, err := partial.Stat()
-	if err != nil {
-		partial.Close()
-		return ChunkResult{}, err
-	}
-	if info.Size() != start {
-		partial.Close()
-		return ChunkResult{}, &WrongOffsetError{Offset: info.Size()}
-	}
-	if _, err := partial.Seek(start, io.SeekStart); err != nil {
-		partial.Close()
-		return ChunkResult{}, err
-	}
-	if n, err := io.CopyN(partial, body, length); err != nil {
-		// The bytes that arrived are kept (they are in order, and the whole file is checked at the end), so a piece
-		// that breaks off on mobile data isn't sent again from its start; the result says where to go on from.
-		partial.Sync()
-		partial.Close()
-		return ChunkResult{Offset: start + n}, fmt.Errorf("%w: %v", ErrIncompleteChunk, err)
-	}
-	if err := partial.Sync(); err != nil {
-		partial.Close()
-		return ChunkResult{}, err
-	}
-	if err := partial.Close(); err != nil {
-		return ChunkResult{}, err
-	}
-
-	if offset := start + length; offset < total {
-		return ChunkResult{Offset: offset}, nil
+	offset, err := appendChunk(s.partialPath(sha), start, total, body, length)
+	if err != nil || offset < total {
+		return ChunkResult{Offset: offset}, err
 	}
 	item, err := s.finish(session.Request)
 	if err != nil {
@@ -314,10 +293,58 @@ func (s *Store) WriteChunk(sha string, start, total int64, body io.Reader, lengt
 	return ChunkResult{Offset: total, Item: item}, nil
 }
 
+// appendChunk adds length bytes from body to the partial file at path, which must end at start, and returns where it
+// ends then, also when the piece broke off (ErrIncompleteChunk).
+func appendChunk(path string, start, total int64, body io.Reader, length int64) (int64, error) {
+	if start < 0 || length <= 0 || start+length > total {
+		return 0, ErrBadRange
+	}
+	partial, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return 0, ErrNoUpload
+	}
+	info, err := partial.Stat()
+	if err != nil {
+		partial.Close()
+		return 0, err
+	}
+	if info.Size() != start {
+		partial.Close()
+		return 0, &WrongOffsetError{Offset: info.Size()}
+	}
+	if _, err := partial.Seek(start, io.SeekStart); err != nil {
+		partial.Close()
+		return 0, err
+	}
+	if n, err := io.CopyN(partial, body, length); err != nil {
+		// The bytes that arrived are kept (they are in order, and the whole file is checked at the end), so a piece
+		// that breaks off on mobile data isn't sent again from its start; the result says where to go on from.
+		partial.Sync()
+		partial.Close()
+		return start + n, fmt.Errorf("%w: %v", ErrIncompleteChunk, err)
+	}
+	if err := partial.Sync(); err != nil {
+		partial.Close()
+		return 0, err
+	}
+	if err := partial.Close(); err != nil {
+		return 0, err
+	}
+	return start + length, nil
+}
+
 // uploadedSize is the size a device uploading sha sent: the WAV's for a WAV kept as FLAC.
 func (s *Store) uploadedSize(sha string, item Item) int64 {
 	if e := item.Sidecar.Facts.EncodedFrom; e != nil && e.Sha256 == sha && item.Sidecar.Sha256 != sha {
 		return e.Size
+	}
+	if w := item.Sidecar.Facts.WithoutLocation; w != nil && w.Sha256 == sha {
+		return w.Size
+	}
+	for _, r := range item.Sidecar.ReplacedFiles() {
+		if r.Sha256 == sha && r.Size > 0 {
+			return r.Size
+		}
 	}
 	return item.Sidecar.Facts.Size
 }
@@ -338,36 +365,20 @@ func (s *Store) finish(req UploadRequest) (*Item, error) {
 		os.Remove(s.sessionPath(uploaded))
 		return nil, ErrHashMismatch
 	}
-	from := partialPath
-	switch {
-	case isDeviceJXLOfJPEG(req):
+	if isDeviceJXLOfJPEG(req) {
 		if err := s.checkDeviceJXL(partialPath, req); err != nil {
 			log.Printf("media: %s from %s refused: %v", req.FileName, req.UploadedBy, err)
 			os.Remove(partialPath)
 			os.Remove(s.sessionPath(uploaded))
 			return nil, err
 		}
-	case req.Kind == KindPhoto && req.EncodedFrom == nil && IsJPEG(req.FileName, req.MimeType):
-		req = s.cameraFacts(partialPath, req) // from the JPEG's own tags, before it is packed
-		if jxl, jxlReq, ok := s.keepUploadAsJXL(partialPath, req); ok {
-			defer os.Remove(jxl)
-			os.Remove(partialPath)
-			from, req = jxl, jxlReq
-		}
 	}
-	if req.Kind == KindAudio && IsWAV(req.FileName, req.MimeType) {
-		flac, flacReq, err := s.keepAsFLAC(partialPath, req)
-		if err != nil {
-			return nil, err
-		}
-		defer os.Remove(flac)
-		os.Remove(partialPath)
-		from, req = flac, flacReq
+	from, req, cleanup, err := s.prepare(partialPath, req)
+	defer cleanup()
+	if err != nil {
+		return nil, err
 	}
-	if req.Kind == KindAudio {
-		req = s.soundFacts(from, req)
-	}
-	req = s.cameraFacts(from, req)
+	req.replaces = s.replacedBy(from, req)
 	var item *Item
 	err = s.Turn(func() error {
 		// An import running meanwhile may have placed the same file; or the FLAC of this WAV is there already, and
@@ -389,6 +400,33 @@ func (s *Store) finish(req UploadRequest) (*Item, error) {
 	}
 	os.Remove(s.sessionPath(uploaded))
 	return item, nil
+}
+
+// prepare makes a received file ready to place, before the turn: the file to place (from: partialPath, or what it was
+// encoded as beside it) and the request for it. cleanup deletes what placing left behind.
+func (s *Store) prepare(partialPath string, req UploadRequest) (from string, out UploadRequest, cleanup func(), err error) {
+	from, cleanup = partialPath, func() {}
+	if req.Kind == KindPhoto && req.EncodedFrom == nil && IsJPEG(req.FileName, req.MimeType) {
+		req = s.cameraFacts(partialPath, req) // from the JPEG's own tags, before it is packed
+		if jxl, jxlReq, ok := s.keepUploadAsJXL(partialPath, req); ok {
+			cleanup = func() { os.Remove(jxl) }
+			os.Remove(partialPath)
+			from, req = jxl, jxlReq
+		}
+	}
+	if req.Kind == KindAudio && IsWAV(req.FileName, req.MimeType) {
+		flac, flacReq, err := s.keepAsFLAC(partialPath, req)
+		if err != nil {
+			return "", req, cleanup, err
+		}
+		cleanup = func() { os.Remove(flac) }
+		os.Remove(partialPath)
+		from, req = flac, flacReq
+	}
+	if req.Kind == KindAudio {
+		req = s.soundFacts(from, req)
+	}
+	return from, s.cameraFacts(from, req), cleanup, nil
 }
 
 // place moves a file whose sha256 was checked to its month folder and writes its sidecar, during a turn.
@@ -438,10 +476,17 @@ func (s *Store) place(from string, req UploadRequest) (*Item, error) {
 			Call:         req.Call,
 			EncodedFrom:  req.EncodedFrom,
 			Camera:       req.Camera,
+
+			WithoutLocation: req.WithoutLocation,
 		},
 		Privacy: s.inheritedPrivacy(req),
 		Tucked:  s.inheritedTuck(req),
 	}
+	if req.Talk != nil {
+		sidecar.Talk = req.Talk.clone()
+		sidecar.Talk.SetAt = s.now().UTC()
+	}
+	s.absorb(&sidecar, req.replaces)
 	// The one rule decides the source, after SentFrom keeps what was sent.
 	kinds := req.FolderKinds
 	switch {
@@ -462,6 +507,9 @@ func (s *Store) place(from string, req UploadRequest) (*Item, error) {
 	item := &Item{Path: dirRel + "/" + name, Sidecar: sidecar}
 	s.indexItem(item)
 	s.wrote(item)
+	for _, sha := range req.replaces {
+		s.relink(sha, item, s.now().UTC())
+	}
 	copied := *item
 	return &copied, nil
 }
@@ -493,7 +541,7 @@ func (s *Store) PurgeExpiredUploads() error {
 			os.Remove(s.sessionPath(sha))
 		}()
 	}
-	return nil
+	return s.purgeTalk()
 }
 
 // keepAsFLAC encodes an uploaded WAV as FLAC (ffmpeg) beside it, and returns the FLAC and the request for it: its own

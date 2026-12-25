@@ -157,6 +157,12 @@ input StartUploadInput {
   A WAV or JPEG photo uploaded as it is, the server keeps as FLAC or JPEG XL.
   """
   encodedFrom: EncodedFromInput
+  """
+  Of a photo or video with a location: the same file without it, as Android gives it to other apps. A file Talk sent
+  without its location is then known to be this one, and only this one is kept. Sent for a file the server has already,
+  it is recorded there. Only with serverInfo.talk.
+  """
+  withoutLocation: WithoutLocationInput
 }
 
 input EncodedFromInput {

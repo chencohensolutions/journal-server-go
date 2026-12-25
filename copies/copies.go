@@ -2,7 +2,7 @@
 // share): the originals, their sidecars, people.json and settings.json, in the data folder's own layout, so a copy
 // can be opened as a data folder. It only reads the data folder; the copy itself is the record of what was copied,
 // and nothing is deleted from it but a JPEG the data folder keeps as JPEG XL, once the copy's JPEG XL makes it byte
-// for byte (jxl.go). The copier reaches the copy through a Target (target.go). See docs/copies.md.
+// for byte, and a Talk preview whose original the copy has (jxl.go). The copier reaches the copy through a Target (target.go). See docs/copies.md.
 package copies
 
 import (
@@ -155,7 +155,7 @@ type Pass struct {
 	Files                 int   // copied
 	Bytes                 int64 // copied
 	Failed                int   // files that couldn't be copied; the pass went on
-	Dropped               int   // JPEGs deleted from the copy once their JPEG XL was in it (jxl.go)
+	Dropped               int   // JPEGs and Talk previews deleted from the copy once what replaced them was in it (jxl.go)
 	DroppedBytes          int64 // and their size
 	Err                   error // what stopped the pass (folder missing, disk full), or nil
 	Stopped               bool  // Stop ended it before it copied everything
@@ -603,6 +603,14 @@ func (c *Copier) copy(ctx context.Context, items []media.Item, needed map[string
 			failed(item.Path+".json", err)
 		} else if copied {
 			counted(n)
+		}
+		for _, r := range item.Sidecar.ReplacedFiles() {
+			if n, err := c.dropReplaced(item, r); err != nil {
+				failed(r.Path, err)
+			} else if n > 0 {
+				pass.Dropped++
+				pass.DroppedBytes += n
+			}
 		}
 		if item.Sidecar.Facts.IsJXLOfJPEG() {
 			if n, err := c.dropJPEG(item, names); err != nil {

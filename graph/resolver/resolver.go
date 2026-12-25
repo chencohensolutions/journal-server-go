@@ -47,6 +47,8 @@ type Resolver struct {
 	Discovery func() *model.ServerDiscovery
 	// Sets up each user's swaps from their phone; nil on a server that sets up none.
 	SwapSetup SwapService
+	// Connects each user's Talk account; nil on a server that keeps none.
+	TalkSetup TalkService
 }
 
 // APIVersion is serverInfo.api: raised when a change needs newer apps.

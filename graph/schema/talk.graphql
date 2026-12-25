@@ -1,0 +1,47 @@
+# --- Talk's backup (docs/talk.md) ----------------------------------------------------------------------------------
+# The user's Talk server keeps their Talk account in their data folder: pictures, videos and voice messages, each with the
+# messages it was in. It has a pass of its own, which the user gives from the Journal app and may take back.
+
+extend type Query {
+  "The caller's connected Talk account; null when none is."
+  talkLink: TalkLink
+}
+
+extend type Mutation {
+  """
+  Makes an invite for the caller's Talk server, once they said yes in the app. Its code works once, for 10 minutes. The
+  app opens the link when Talk is on the same phone, or shows it as a QR code. A Talk account connected before stays
+  connected until the new one is.
+  """
+  talkInvite: TalkInvite!
+  "Disconnects the caller's Talk account: nothing more is taken from it. What it delivered stays. False when none was."
+  disconnectTalk: Boolean!
+}
+
+extend type ServerInfo {
+  "This server can keep the caller's Talk account (talkInvite), and takes StartUploadInput.withoutLocation."
+  talk: Boolean!
+}
+
+type TalkInvite {
+  "ptt://journal?code=…&id=…&key=…&address=…&user=…, for the Talk app (opened, or as a QR code)."
+  link: String!
+  code: String!
+  expiresAt: Time!
+}
+
+type TalkLink {
+  "The Talk account, as its server names it."
+  name: String!
+  addedAt: Time!
+  "Files here that were in Talk messages, the user's own photos among them."
+  files: Int!
+  "When the last was added; null before the first."
+  lastAddedAt: Time
+}
+
+"The same photo or video with only its location taken out, as Android gives it to other apps."
+input WithoutLocationInput {
+  sha256: Sha256!
+  size: Int64!
+}

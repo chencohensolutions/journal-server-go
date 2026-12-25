@@ -313,6 +313,7 @@ type ComplexityRoot struct {
 	Mutation struct {
 		AcceptSwapOffer         func(childComplexity int, id string, passphrase *string, plain *bool) int
 		DeclineSwapOffer        func(childComplexity int, id string) int
+		DisconnectTalk          func(childComplexity int) int
 		EnrollDevice            func(childComplexity int, input model.EnrollDeviceInput) int
 		ForgetPerson            func(childComplexity int, id string) int
 		JoinSwap                func(childComplexity int, link string, name string, passphrase *string, plain *bool, offerQuota *int64) int
@@ -341,6 +342,7 @@ type ComplexityRoot struct {
 		StartUpload             func(childComplexity int, input model.StartUploadInput) int
 		StopCopy                func(childComplexity int, folder string) int
 		SwapInvite              func(childComplexity int, name string, quota int64) int
+		TalkInvite              func(childComplexity int) int
 	}
 
 	MySwap struct {
@@ -411,6 +413,7 @@ type ComplexityRoot struct {
 		SoundRecordingsShown func(childComplexity int) int
 		StorageUsage         func(childComplexity int) int
 		Swaps                func(childComplexity int) int
+		TalkLink             func(childComplexity int) int
 	}
 
 	RecordingsPage struct {
@@ -461,6 +464,7 @@ type ComplexityRoot struct {
 		SoundFolders         func(childComplexity int) int
 		SoundRecordingsShown func(childComplexity int) int
 		Swap                 func(childComplexity int) int
+		Talk                 func(childComplexity int) int
 		TextInPhotos         func(childComplexity int) int
 		TuckedAway           func(childComplexity int) int
 		Version              func(childComplexity int) int
@@ -538,6 +542,19 @@ type ComplexityRoot struct {
 		Offers func(childComplexity int) int
 	}
 
+	TalkInvite struct {
+		Code      func(childComplexity int) int
+		ExpiresAt func(childComplexity int) int
+		Link      func(childComplexity int) int
+	}
+
+	TalkLink struct {
+		AddedAt     func(childComplexity int) int
+		Files       func(childComplexity int) int
+		LastAddedAt func(childComplexity int) int
+		Name        func(childComplexity int) int
+	}
+
 	TextLine struct {
 		Box   func(childComplexity int) int
 		Score func(childComplexity int) int
@@ -593,6 +610,8 @@ type MutationResolver interface {
 	DeclineSwapOffer(ctx context.Context, id string) (bool, error)
 	RemoveSwap(ctx context.Context, name string) (bool, error)
 	RevokeSwap(ctx context.Context, name string, deleteFiles *bool) (bool, error)
+	TalkInvite(ctx context.Context) (*model.TalkInvite, error)
+	DisconnectTalk(ctx context.Context) (bool, error)
 }
 type QueryResolver interface {
 	EnrollmentPreview(ctx context.Context, code string) (model.EnrollmentPreviewResult, error)
@@ -619,6 +638,7 @@ type QueryResolver interface {
 	FolderNames(ctx context.Context) ([]*model.FolderName, error)
 	SoundFolders(ctx context.Context) ([]*model.SoundFolder, error)
 	Swaps(ctx context.Context) (*model.Swaps, error)
+	TalkLink(ctx context.Context) (*model.TalkLink, error)
 }
 
 type executableSchema graphql.ExecutableSchemaState[ResolverRoot, DirectiveRoot, ComplexityRoot]
@@ -1739,6 +1759,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeclineSwapOffer(childComplexity, args["id"].(string)), true
+	case "Mutation.disconnectTalk":
+		if e.ComplexityRoot.Mutation.DisconnectTalk == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.DisconnectTalk(childComplexity), true
 	case "Mutation.enrollDevice":
 		if e.ComplexityRoot.Mutation.EnrollDevice == nil {
 			break
@@ -2032,6 +2058,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SwapInvite(childComplexity, args["name"].(string), args["quota"].(int64)), true
+	case "Mutation.talkInvite":
+		if e.ComplexityRoot.Mutation.TalkInvite == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.TalkInvite(childComplexity), true
 
 	case "MySwap.addedAt":
 		if e.ComplexityRoot.MySwap.AddedAt == nil {
@@ -2377,6 +2409,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Swaps(childComplexity), true
+	case "Query.talkLink":
+		if e.ComplexityRoot.Query.TalkLink == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.TalkLink(childComplexity), true
 
 	case "RecordingsPage.newer":
 		if e.ComplexityRoot.RecordingsPage.Newer == nil {
@@ -2609,6 +2647,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ServerInfo.Swap(childComplexity), true
+	case "ServerInfo.talk":
+		if e.ComplexityRoot.ServerInfo.Talk == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ServerInfo.Talk(childComplexity), true
 	case "ServerInfo.textInPhotos":
 		if e.ComplexityRoot.ServerInfo.TextInPhotos == nil {
 			break
@@ -2873,6 +2917,50 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Swaps.Offers(childComplexity), true
 
+	case "TalkInvite.code":
+		if e.ComplexityRoot.TalkInvite.Code == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TalkInvite.Code(childComplexity), true
+	case "TalkInvite.expiresAt":
+		if e.ComplexityRoot.TalkInvite.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TalkInvite.ExpiresAt(childComplexity), true
+	case "TalkInvite.link":
+		if e.ComplexityRoot.TalkInvite.Link == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TalkInvite.Link(childComplexity), true
+
+	case "TalkLink.addedAt":
+		if e.ComplexityRoot.TalkLink.AddedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TalkLink.AddedAt(childComplexity), true
+	case "TalkLink.files":
+		if e.ComplexityRoot.TalkLink.Files == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TalkLink.Files(childComplexity), true
+	case "TalkLink.lastAddedAt":
+		if e.ComplexityRoot.TalkLink.LastAddedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TalkLink.LastAddedAt(childComplexity), true
+	case "TalkLink.name":
+		if e.ComplexityRoot.TalkLink.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TalkLink.Name(childComplexity), true
+
 	case "TextLine.box":
 		if e.ComplexityRoot.TextLine.Box == nil {
 			break
@@ -2941,6 +3029,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputHiddenCollectionsInput,
 		ec.unmarshalInputNudityHidingInput,
 		ec.unmarshalInputStartUploadInput,
+		ec.unmarshalInputWithoutLocationInput,
 	)
 	first := true
 
@@ -3753,6 +3842,12 @@ input StartUploadInput {
   A WAV or JPEG photo uploaded as it is, the server keeps as FLAC or JPEG XL.
   """
   encodedFrom: EncodedFromInput
+  """
+  Of a photo or video with a location: the same file without it, as Android gives it to other apps. A file Talk sent
+  without its location is then known to be this one, and only this one is kept. Sent for a file the server has already,
+  it is recorded there. Only with serverInfo.talk.
+  """
+  withoutLocation: WithoutLocationInput
 }
 
 input EncodedFromInput {
@@ -4542,6 +4637,54 @@ type SwapOffer {
   expiresAt: Time!
 }
 `, BuiltIn: false},
+	{Name: "../schema/talk.graphql", Input: `# --- Talk's backup (docs/talk.md) ----------------------------------------------------------------------------------
+# The user's Talk server keeps their Talk account in their data folder: pictures, videos and voice messages, each with the
+# messages it was in. It has a pass of its own, which the user gives from the Journal app and may take back.
+
+extend type Query {
+  "The caller's connected Talk account; null when none is."
+  talkLink: TalkLink
+}
+
+extend type Mutation {
+  """
+  Makes an invite for the caller's Talk server, once they said yes in the app. Its code works once, for 10 minutes. The
+  app opens the link when Talk is on the same phone, or shows it as a QR code. A Talk account connected before stays
+  connected until the new one is.
+  """
+  talkInvite: TalkInvite!
+  "Disconnects the caller's Talk account: nothing more is taken from it. What it delivered stays. False when none was."
+  disconnectTalk: Boolean!
+}
+
+extend type ServerInfo {
+  "This server can keep the caller's Talk account (talkInvite), and takes StartUploadInput.withoutLocation."
+  talk: Boolean!
+}
+
+type TalkInvite {
+  "ptt://journal?code=…&id=…&key=…&address=…&user=…, for the Talk app (opened, or as a QR code)."
+  link: String!
+  code: String!
+  expiresAt: Time!
+}
+
+type TalkLink {
+  "The Talk account, as its server names it."
+  name: String!
+  addedAt: Time!
+  "Files here that were in Talk messages, the user's own photos among them."
+  files: Int!
+  "When the last was added; null before the first."
+  lastAddedAt: Time
+}
+
+"The same photo or video with only its location taken out, as Android gives it to other apps."
+input WithoutLocationInput {
+  sha256: Sha256!
+  size: Int64!
+}
+`, BuiltIn: false},
 	{Name: "../schema/text.graphql", Input: `# --- Text in photos -----------------------------------------------------------
 # Read by OCR on the server (Hebrew and English: PaddleOCR finetuned for Hebrew); searchMedia finds photos by it.
 # See docs/indexes.md.
@@ -5214,6 +5357,8 @@ func (ec *executionContext) childFields_ServerInfo(ctx context.Context, field gr
 		return ec.fieldContext_ServerInfo_soundFolders(ctx, field)
 	case "swap":
 		return ec.fieldContext_ServerInfo_swap(ctx, field)
+	case "talk":
+		return ec.fieldContext_ServerInfo_talk(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ServerInfo", field.Name)
 }
@@ -5326,6 +5471,32 @@ func (ec *executionContext) childFields_Swaps(ctx context.Context, field graphql
 		return ec.fieldContext_Swaps_offers(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Swaps", field.Name)
+}
+
+func (ec *executionContext) childFields_TalkInvite(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "link":
+		return ec.fieldContext_TalkInvite_link(ctx, field)
+	case "code":
+		return ec.fieldContext_TalkInvite_code(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_TalkInvite_expiresAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TalkInvite", field.Name)
+}
+
+func (ec *executionContext) childFields_TalkLink(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_TalkLink_name(ctx, field)
+	case "addedAt":
+		return ec.fieldContext_TalkLink_addedAt(ctx, field)
+	case "files":
+		return ec.fieldContext_TalkLink_files(ctx, field)
+	case "lastAddedAt":
+		return ec.fieldContext_TalkLink_lastAddedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TalkLink", field.Name)
 }
 
 func (ec *executionContext) childFields_TextLine(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -12023,6 +12194,61 @@ func (ec *executionContext) fieldContext_Mutation_revokeSwap(ctx context.Context
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_talkInvite(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_talkInvite(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().TalkInvite(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TalkInvite) graphql.Marshaler {
+			return ec.marshalNTalkInvite2ᚖgithubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐTalkInvite(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_talkInvite(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TalkInvite(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_disconnectTalk(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_disconnectTalk(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().DisconnectTalk(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_disconnectTalk(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _MySwap_name(ctx context.Context, field graphql.CollectedField, obj *model.MySwap) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13499,6 +13725,38 @@ func (ec *executionContext) fieldContext_Query_swaps(_ context.Context, field gr
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_talkLink(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_talkLink(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().TalkLink(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TalkLink) graphql.Marshaler {
+			return ec.marshalOTalkLink2ᚖgithubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐTalkLink(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_talkLink(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TalkLink(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query___type(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -14577,6 +14835,29 @@ func (ec *executionContext) fieldContext_ServerInfo_swap(_ context.Context, fiel
 	return fc, nil
 }
 
+func (ec *executionContext) _ServerInfo_talk(ctx context.Context, field graphql.CollectedField, obj *model.ServerInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ServerInfo_talk(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Talk, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ServerInfo_talk(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ServerInfo", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _SiblingCode_code(ctx context.Context, field graphql.CollectedField, obj *model.SiblingCode) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -15494,6 +15775,167 @@ func (ec *executionContext) fieldContext_Swaps_offers(_ context.Context, field g
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _TalkInvite_link(ctx context.Context, field graphql.CollectedField, obj *model.TalkInvite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TalkInvite_link(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Link, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TalkInvite_link(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TalkInvite", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _TalkInvite_code(ctx context.Context, field graphql.CollectedField, obj *model.TalkInvite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TalkInvite_code(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Code, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TalkInvite_code(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TalkInvite", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _TalkInvite_expiresAt(ctx context.Context, field graphql.CollectedField, obj *model.TalkInvite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TalkInvite_expiresAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TalkInvite_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TalkInvite", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _TalkLink_name(ctx context.Context, field graphql.CollectedField, obj *model.TalkLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TalkLink_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TalkLink_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TalkLink", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _TalkLink_addedAt(ctx context.Context, field graphql.CollectedField, obj *model.TalkLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TalkLink_addedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AddedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TalkLink_addedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TalkLink", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _TalkLink_files(ctx context.Context, field graphql.CollectedField, obj *model.TalkLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TalkLink_files(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Files, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TalkLink_files(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TalkLink", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TalkLink_lastAddedAt(ctx context.Context, field graphql.CollectedField, obj *model.TalkLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TalkLink_lastAddedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastAddedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TalkLink_lastAddedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TalkLink", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
 func (ec *executionContext) _TextLine_text(ctx context.Context, field graphql.CollectedField, obj *model.TextLine) (ret graphql.Marshaler) {
@@ -17146,7 +17588,7 @@ func (ec *executionContext) unmarshalInputStartUploadInput(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"sha256", "size", "fileName", "mimeType", "kind", "takenAt", "width", "height", "durationMs", "location", "source", "folder", "versionOf", "pairedWith", "call", "encodedFrom"}
+	fieldsInOrder := [...]string{"sha256", "size", "fileName", "mimeType", "kind", "takenAt", "width", "height", "durationMs", "location", "source", "folder", "versionOf", "pairedWith", "call", "encodedFrom", "withoutLocation"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -17265,6 +17707,50 @@ func (ec *executionContext) unmarshalInputStartUploadInput(ctx context.Context, 
 				return it, err
 			}
 			it.EncodedFrom = data
+		case "withoutLocation":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("withoutLocation"))
+			data, err := ec.unmarshalOWithoutLocationInput2ᚖgithubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐWithoutLocationInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.WithoutLocation = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputWithoutLocationInput(ctx context.Context, obj any) (model.WithoutLocationInput, error) {
+	var it model.WithoutLocationInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"sha256", "size"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "sha256":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sha256"))
+			data, err := ec.unmarshalNSha2562string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Sha256 = data
+		case "size":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("size"))
+			data, err := ec.unmarshalNInt642int64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Size = data
 		}
 	}
 	return it, nil
@@ -19693,6 +20179,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "talkInvite":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_talkInvite(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "disconnectTalk":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_disconnectTalk(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -20599,6 +21099,25 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "talkLink":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_talkLink(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "__type":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___type(ctx, field)
@@ -20935,6 +21454,11 @@ func (ec *executionContext) _ServerInfo(ctx context.Context, sel ast.SelectionSe
 			}
 		case "swap":
 			out.Values[i] = ec._ServerInfo_swap(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "talk":
+			out.Values[i] = ec._ServerInfo_talk(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -21499,6 +22023,106 @@ func (ec *executionContext) _Swaps(ctx context.Context, sel ast.SelectionSet, ob
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var talkInviteImplementors = []string{"TalkInvite"}
+
+func (ec *executionContext) _TalkInvite(ctx context.Context, sel ast.SelectionSet, obj *model.TalkInvite) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, talkInviteImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TalkInvite")
+		case "link":
+			out.Values[i] = ec._TalkInvite_link(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "code":
+			out.Values[i] = ec._TalkInvite_code(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._TalkInvite_expiresAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var talkLinkImplementors = []string{"TalkLink"}
+
+func (ec *executionContext) _TalkLink(ctx context.Context, sel ast.SelectionSet, obj *model.TalkLink) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, talkLinkImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TalkLink")
+		case "name":
+			out.Values[i] = ec._TalkLink_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "addedAt":
+			out.Values[i] = ec._TalkLink_addedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "files":
+			out.Values[i] = ec._TalkLink_files(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastAddedAt":
+			out.Values[i] = ec._TalkLink_lastAddedAt(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -23137,6 +23761,20 @@ func (ec *executionContext) marshalNSwaps2ᚖgithubᚗcomᚋjournalᚋserverᚑg
 	return ec._Swaps(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNTalkInvite2githubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐTalkInvite(ctx context.Context, sel ast.SelectionSet, v model.TalkInvite) graphql.Marshaler {
+	return ec._TalkInvite(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNTalkInvite2ᚖgithubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐTalkInvite(ctx context.Context, sel ast.SelectionSet, v *model.TalkInvite) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TalkInvite(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNTextLine2ᚕᚖgithubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐTextLineᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TextLine) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -23753,6 +24391,13 @@ func (ec *executionContext) marshalOString2ᚖstring(ctx context.Context, sel as
 	return res
 }
 
+func (ec *executionContext) marshalOTalkLink2ᚖgithubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐTalkLink(ctx context.Context, sel ast.SelectionSet, v *model.TalkLink) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TalkLink(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalOTime2ᚖtimeᚐTime(ctx context.Context, v any) (*time.Time, error) {
 	if v == nil {
 		return nil, nil
@@ -23769,6 +24414,14 @@ func (ec *executionContext) marshalOTime2ᚖtimeᚐTime(ctx context.Context, sel
 	_ = ctx
 	res := graphql.MarshalTime(*v)
 	return res
+}
+
+func (ec *executionContext) unmarshalOWithoutLocationInput2ᚖgithubᚗcomᚋjournalᚋserverᚑgoᚋgraphᚋmodelᚐWithoutLocationInput(ctx context.Context, v any) (*model.WithoutLocationInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputWithoutLocationInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalO__EnumValue2ᚕgithubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐEnumValueᚄ(ctx context.Context, sel ast.SelectionSet, v []introspection.EnumValue) graphql.Marshaler {

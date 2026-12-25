@@ -121,6 +121,7 @@ func newTestEnv(t *testing.T, configure ...func(*auth.AppConfig)) *testEnv {
 	}
 	previews := newPreviews(config)
 	readCamerasWith(library, previews)
+	comparePicturesWith(library, previews)
 	var ix indexes
 	var searcher *search.Service
 	var facer *faces.Service
@@ -180,7 +181,14 @@ func newTestEnv(t *testing.T, configure ...func(*auth.AppConfig)) *testEnv {
 	self := &testSelf{}
 	swaps := newSwapService(config, library, host, set, self.get)
 	swaps.dialLocal = true // both servers run on this computer
-	server := httptest.NewUnstartedServer(newMux(config, enrollment, library, previews, ix, copyRunner{copiesCtx, set}, host, swaps))
+	if config.TalkFile == auth.DefaultTalkFile {
+		config.TalkFile = filepath.Join(dir, "talk.json")
+	}
+	talkHost, err := openTalk(config, enrollment.Issuer, library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(newMux(config, enrollment, library, previews, ix, copyRunner{copiesCtx, set}, host, swaps, talkService{talkHost, self.get}))
 	server.TLS = tlsConfigFor(tls.Certificate{Certificate: [][]byte{serverDER}, PrivateKey: serverKey}, pool)
 	server.Config.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: h2ReceiveWindow, MaxReceiveBufferPerConnection: h2ReceiveWindow}
 	server.StartTLS()

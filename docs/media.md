@@ -47,6 +47,7 @@ Set per user in `config.json` as `data_folder`. Users without one can't upload.
   relabels/<UTC time>.tsv                   ← what each relabel changed, to undo it (Fixing sources)
   .cache/index.json                         ← what the last scan read, by folder (only a shortcut)
   .cache/uploads/<sha256>.partial           ← an upload in progress
+  .cache/talk/<sha256>.partial, .json       ← a file on its way from Talk (talk.md)
   .cache/uploads/<sha256>.json              ← what the device declared for it
   .cache/previews/<sha[:2]>/<sha256>/1080x1440-cover.webp   ← previews made so far
   .cache/search/<model>.vectors             ← text search's vectors (search.md)
@@ -113,7 +114,8 @@ models found in the file (see [Nudity scan](#nudity-scan)). Files brought in
 by the import script have `"uploadedBy": "import"` and `importedFrom`, the path they were found at. `correctedAt`
 is set when the server later corrects a fact clients show (see [Fixing sources](#fixing-sources)). `privacy` is
 there once the user marked the file private (see [Private files](#private-files)), and `tucked` once they tucked it
-away (see [Tucked away](#tucked-away)). `kind` is `photo`, `video` or
+away (see [Tucked away](#tucked-away)). `talk` says which Talk messages the file was in, and `withoutLocation` (in `facts`)
+what the file is without its location, both for [Talk's backup](talk.md). `kind` is `photo`, `video` or
 `audio`; a sound recording may have `call` and `encodedFrom` (see [Sound recordings](#sound-recordings)).
 
 ### Sources
@@ -142,7 +144,7 @@ new one.
 where it was found (the import's `importedFrom`, or the uploading device's `deviceFolder`), its kind, its camera tags
 and the user's marks, what the device sent (`sentFrom`, or `source` on a file placed before `sentFrom` was kept), a
 sound recording's `source` now, the folder kinds the user's other files take and the sound folders the user marked
-(`Store.FolderKinds`, below). The first that matches:
+(`Store.FolderKinds`, below). A file Talk delivered is always `folder:talk` ([talk.md](talk.md)). For the rest, the first that matches:
 
 1. A screenshot's name (`Screenshot_…`, with `screenshotApp` from it when it names an app) or a screen recording's
    (`Screen_Recording_…`, `Screen Recording …`): `screenshots`. The name wins over the folder, so a screenshot
@@ -1048,7 +1050,7 @@ stream takes as long as it takes. Instead: headers must arrive within 10 s; Grap
 
 `query serverInfo { api version search previews posters nudityScan }` says what works on this server, so an app
 shows only that: `search` (text search is on), `previews` (libvips is installed), `posters` (ffmpeg is installed), `videoFrames` (`frame=first` and `/media/{sha256}/frame`),
-`nudityScan` (new files are scanned for nudity, so hiding nudity works), `audio` (sound recordings can be in the library), `cameras` (cameras are read: `Media.camera`, `cameras`, `setCamera`), `tuckedAway` (`setTucked`), `notes` (`setNote`, `Media.note`), `soundFolders` (folder kinds are in lower case and named by `folderNames`; `soundFolders` and `setSoundFolder`), the
+`nudityScan` (new files are scanned for nudity, so hiding nudity works), `audio` (sound recordings can be in the library), `cameras` (cameras are read: `Media.camera`, `cameras`, `setCamera`), `tuckedAway` (`setTucked`), `notes` (`setNote`, `Media.note`), `soundFolders` (folder kinds are in lower case and named by `folderNames`; `soundFolders` and `setSoundFolder`), `talk` (`talkInvite`, and `startUpload` takes `withoutLocation`), the
 server's build (`version`: commit and date, or `dev`), and `api`, a number raised when a change needs newer apps
 (1 today). An app asks once when it connects, rather than learning from errors.
 

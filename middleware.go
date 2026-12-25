@@ -41,6 +41,11 @@ func identify(config auth.AppConfig, registry *enroll.Registry, allowAnonymous b
 			http.Error(w, "a peer's certificate reaches only /peer/", http.StatusUnauthorized)
 			return
 		}
+		if enroll.IsTalk(clientCert) {
+			log.Printf("Client connection rejected: a Talk server's certificate from %s on %s", r.RemoteAddr, r.URL.Path)
+			http.Error(w, "a Talk server's certificate reaches only /talk/", http.StatusUnauthorized)
+			return
+		}
 		commonName := clientCert.Subject.CommonName
 		currentUser := config.FindUser(commonName)
 		if currentUser == nil {

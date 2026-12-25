@@ -222,6 +222,7 @@ admin API (`admin.go`, `admincli.go`, schema in `graph/admin/schema/admin.graphq
   "playground": false,                          // optional: serve the GraphQL playground at /
   "peers_dir": "certs/peers",                   // optional (default): the peers our copies go to (docs/peers.md)
   "peers_folder": "F:/Peers",                   // optional: keep other servers' copies here; off without it
+  "talk_file": "talk.json",                     // optional (default): the users' connected Talk accounts ([talk.md](talk.md))
   "peers_file": "peers.json",                   // optional (default): those servers
   "users": [{ "username": "hen", "data_folder": "/path/to/journal" }]
 }

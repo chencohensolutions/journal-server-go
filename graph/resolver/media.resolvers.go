@@ -56,6 +56,9 @@ func (r *mutationResolver) StartUpload(ctx context.Context, input model.StartUpl
 			request.EncodedFrom.FileName = *e.FileName
 		}
 	}
+	if w := input.WithoutLocation; w != nil {
+		request.WithoutLocation = &media.WithoutLocation{Sha256: w.Sha256, Size: w.Size}
+	}
 	if input.Location != nil {
 		request.Location = &media.GeoPoint{Lat: input.Location.Lat, Lon: input.Location.Lon}
 	}

@@ -70,6 +70,9 @@ type Facts struct {
 	Call *Call `json:"call,omitempty"`
 	// The file this one was encoded from on import (a WAV kept as FLAC), so importing that file again finds this one.
 	EncodedFrom *EncodedFrom `json:"encodedFrom,omitempty"`
+	// The same file without its location, as Android gives it to other apps, when the phone that uploaded it said: how a
+	// photo shared in Talk is known to be this one (talk.go).
+	WithoutLocation *WithoutLocation `json:"withoutLocation,omitempty"`
 	// When the server last corrected a fact clients show (Relabel, SetLabels, SetCall), so the file comes again in the change feed.
 	CorrectedAt *time.Time `json:"correctedAt,omitempty"`
 }
@@ -145,6 +148,8 @@ type Sidecar struct {
 	// Each other app's own note on the file (SetNote with an app other than journal, e.g. "audio-logs"): kept apart
 	// from journal's (Note) and from each other, so no app sees or overwrites another's.
 	AppNotes map[string]*Note `json:"appNotes,omitempty"`
+	// The Talk messages the file was in, when Talk delivered it (talk.go).
+	Talk *Talk `json:"talk,omitempty"`
 	// What models found in the file (scripts/scan-nudity). Never the user's tags: clients decide what to hide.
 	Detected *Detected `json:"detected,omitempty"`
 }
@@ -204,6 +209,9 @@ func (s Sidecar) ChangedAt() time.Time {
 	if t := s.Tucked; t != nil && t.SetAt.After(changed) {
 		changed = t.SetAt
 	}
+	if t := s.Talk; t != nil && t.SetAt.After(changed) {
+		changed = t.SetAt
+	}
 	if n := s.Note; n != nil && n.SetAt.After(changed) {
 		changed = n.SetAt
 	}
@@ -223,6 +231,13 @@ type Item struct {
 }
 
 func (i Item) Sha256() string { return i.Sidecar.Sha256 }
+
+// isWhole reports whether sha names the item itself or what it was encoded from, not a lesser form of it that it is
+// answered for (without its location, or a preview it replaced).
+func (i Item) isWhole(sha string) bool {
+	e := i.Sidecar.Facts.EncodedFrom
+	return i.Sidecar.Sha256 == sha || e != nil && e.Sha256 == sha
+}
 
 // sidecarPath is where item's sidecar is on disk.
 func (s *Store) sidecarPath(item *Item) string {

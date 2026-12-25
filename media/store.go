@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -26,7 +27,10 @@ type Store struct {
 	items map[string]*Item // by sha256
 	// The sha256 of each WAV kept as FLAC (Facts.EncodedFrom), to its FLAC's: a WAV is only ever answered as its FLAC.
 	encoded map[string]string
-	hidden  Hidden // what the user hides on every device (hidden.go)
+	// The files whose place another took (Talk.Replaced), and photos without their location (Facts.WithoutLocation), to
+	// the file each is answered as (talk.go).
+	replaced, unlocated map[string]string
+	hidden              Hidden // what the user hides on every device (hidden.go)
 	// The user's marks on their cameras (cameras.json, cameras.go), and the moves of files they started.
 	cameraMarks CameraMarks
 	cameraMoves backgroundMoves
@@ -66,6 +70,10 @@ type Store struct {
 	// and a JPEG kept so is made again for Verify and GET /media by the JPEG's sha256. Set once, before the store
 	// serves requests.
 	JXL *JXL
+
+	// Whether two files show the same picture (Previews.Alike), for a Talk preview to give way to its original (talk.go);
+	// nil: it can't be told, and both are kept. Set once, before the store serves requests.
+	Alike func(ctx context.Context, store *Store, a, b Item) (bool, error)
 }
 
 // OpenStore creates the folders it needs and indexes the sidecars already in root.
@@ -79,7 +87,8 @@ func OpenStoreReadOnly(root string, now func() time.Time) (*Store, error) {
 }
 
 func openStore(root string, now func() time.Time, readOnly bool) (*Store, error) {
-	s := &Store{root: root, now: now, items: map[string]*Item{}, encoded: map[string]string{}, readOnly: readOnly}
+	s := &Store{root: root, now: now, items: map[string]*Item{}, encoded: map[string]string{},
+		replaced: map[string]string{}, unlocated: map[string]string{}, readOnly: readOnly}
 	for _, dir := range []string{filepath.Join(root, "media"), s.uploadsDir()} {
 		if readOnly {
 			break
@@ -130,27 +139,49 @@ func (s *Store) indexItem(item *Item) {
 		log.Printf("media: %s is kept as JPEG XL (%s) already; left out", item.Path, to)
 		return
 	}
+	if to, ok := s.replaced[sha]; ok && to != sha {
+		return // its file waits to be deleted (DeleteReplaced)
+	}
 	s.items[sha] = item
+	for _, r := range item.Sidecar.ReplacedFiles() {
+		s.replaced[r.Sha256] = sha
+		if r.EncodedFrom != "" {
+			s.replaced[r.EncodedFrom] = sha
+		}
+		delete(s.items, r.Sha256)
+	}
+	if w := item.Sidecar.Facts.WithoutLocation; w != nil {
+		s.unlocated[w.Sha256] = sha
+	}
 	if e := item.Sidecar.Facts.EncodedFrom; e != nil {
 		s.encoded[e.Sha256] = sha
 		delete(s.items, e.Sha256)
 	}
 }
 
-// find is the original with sha256, or the FLAC a WAV with that sha256 was kept as. Callers hold s.mu.
+// find is the original with sha256, or the one it is answered as: the FLAC a WAV with that sha256 was kept as, or the
+// file that took its place. Callers hold s.mu.
 func (s *Store) find(sha256 string) (*Item, bool) {
-	if item, ok := s.items[sha256]; ok {
-		return item, true
-	}
-	if flac, ok := s.encoded[sha256]; ok {
-		item, ok := s.items[flac]
-		return item, ok
+	for range 8 { // an original that replaced a preview may itself be encoded later, and so on; never a circle
+		if item, ok := s.items[sha256]; ok {
+			return item, true
+		}
+		to, ok := s.encoded[sha256]
+		if _, there := s.items[to]; !ok || !there && s.replaced[sha256] != "" {
+			if to, ok = s.replaced[sha256]; !ok {
+				if to, ok = s.unlocated[sha256]; !ok {
+					return nil, false
+				}
+			}
+		}
+		sha256 = to
 	}
 	return nil, false
 }
 
 // Find is the original with sha256, or, for a WAV kept as FLAC (by an upload or the import), that FLAC: what a device
-// holding either one asks about. Get answers only an original's own sha256.
+// holding either one asks about. A Talk preview whose original is here is that original, and a photo without its
+// location the whole photo (talk.go). Get answers only an original's own sha256.
 func (s *Store) Find(sha256 string) (Item, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -183,7 +214,8 @@ func (s *Store) Range(fn func(Item)) {
 }
 
 // Missing returns the hashes the store does not have, in the order given, without repeats. A WAV kept as FLAC isn't
-// missing.
+// missing. A file that only Talk brought is, so that the device asks to upload it: no bytes are sent, and it becomes the
+// device's own (learnFromDevice).
 func (s *Store) Missing(hashes []string) []string {
 	s.CatchUp()
 	s.mu.RLock()
@@ -191,7 +223,7 @@ func (s *Store) Missing(hashes []string) []string {
 	missing := []string{}
 	seen := map[string]bool{}
 	for _, h := range hashes {
-		if _, ok := s.find(h); !ok && !seen[h] {
+		if item, ok := s.find(h); (!ok || item.awaitsOwner() && item.isWhole(h)) && !seen[h] {
 			missing = append(missing, h)
 		}
 		seen[h] = true
