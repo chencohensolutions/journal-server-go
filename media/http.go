@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -64,66 +65,80 @@ func UploadHandler(lookup StoreLookup) http.Handler {
 			return
 		}
 
-		start, end, total, err := parseContentRange(r.Header.Get("Content-Range"))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		length := end - start + 1
-		if length > MaxChunkSize {
-			http.Error(w, fmt.Sprintf("pieces may be at most %d bytes", MaxChunkSize), http.StatusRequestEntityTooLarge)
-			return
-		}
-		if r.ContentLength >= 0 && r.ContentLength != length {
-			http.Error(w, "Content-Length must match Content-Range", http.StatusBadRequest)
-			return
-		}
-		if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(chunkReadTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-			log.Printf("media: upload read deadline: %v", err)
-		}
-
-		result, err := store.WriteChunk(sha, start, total, http.MaxBytesReader(w, r.Body, length), length)
-		var wrongOffset *WrongOffsetError
-		var invalid *InvalidRequestError
-		switch {
-		case err == nil:
-		case errors.As(err, &wrongOffset):
-			w.Header().Set("Upload-Offset", strconv.FormatInt(wrongOffset.Offset, 10))
-			http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
-			return
-		case errors.Is(err, ErrNoUpload):
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
-		case errors.Is(err, ErrHashMismatch), errors.Is(err, ErrNotTheJPEG):
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		case errors.Is(err, ErrNoEncoder):
-			// A WAV the server can't keep as FLAC: it keeps the upload, and the device tries again later.
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		case errors.Is(err, ErrIncompleteChunk):
-			w.Header().Set("Upload-Offset", strconv.FormatInt(result.Offset, 10))
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		case errors.Is(err, ErrSizeMismatch), errors.Is(err, ErrBadRange), errors.As(err, &invalid):
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		default:
-			log.Printf("media: upload %s: %v", sha, err)
-			http.Error(w, "could not store the piece", http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("Upload-Offset", strconv.FormatInt(result.Offset, 10))
-		w.Header().Set("Content-Type", "application/json")
-		status := http.StatusOK
-		if result.Item != nil {
-			status = http.StatusCreated
-			log.Printf("media: stored %s (%d bytes)", result.Item.Path, result.Offset)
-		}
-		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(map[string]any{"sha256": sha, "offset": result.Offset, "complete": result.Item != nil})
+		ServeChunk(w, r, store.WriteChunk, func(item *Item) {
+			log.Printf("media: stored %s (%d bytes)", item.Path, item.Sidecar.Facts.Size)
+		})
 	})
+}
+
+// ServeChunk answers a PUT of one piece of the file {sha256}, written with write, as UploadHandler describes; stored is
+// told of the file once it is whole.
+func ServeChunk(w http.ResponseWriter, r *http.Request,
+	write func(sha string, start, total int64, body io.Reader, length int64) (ChunkResult, error), stored func(*Item)) {
+	sha := r.PathValue("sha256")
+	if !IsSha256(sha) {
+		http.Error(w, "not a sha256", http.StatusBadRequest)
+		return
+	}
+	start, end, total, err := parseContentRange(r.Header.Get("Content-Range"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	length := end - start + 1
+	if length > MaxChunkSize {
+		http.Error(w, fmt.Sprintf("pieces may be at most %d bytes", MaxChunkSize), http.StatusRequestEntityTooLarge)
+		return
+	}
+	if r.ContentLength >= 0 && r.ContentLength != length {
+		http.Error(w, "Content-Length must match Content-Range", http.StatusBadRequest)
+		return
+	}
+	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(chunkReadTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		log.Printf("media: upload read deadline: %v", err)
+	}
+
+	result, err := write(sha, start, total, http.MaxBytesReader(w, r.Body, length), length)
+	var wrongOffset *WrongOffsetError
+	var invalid *InvalidRequestError
+	switch {
+	case err == nil:
+	case errors.As(err, &wrongOffset):
+		w.Header().Set("Upload-Offset", strconv.FormatInt(wrongOffset.Offset, 10))
+		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
+		return
+	case errors.Is(err, ErrNoUpload):
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	case errors.Is(err, ErrHashMismatch), errors.Is(err, ErrNotTheJPEG):
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	case errors.Is(err, ErrNoEncoder):
+		// A WAV the server can't keep as FLAC: it keeps the upload, and the device tries again later.
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	case errors.Is(err, ErrIncompleteChunk):
+		w.Header().Set("Upload-Offset", strconv.FormatInt(result.Offset, 10))
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case errors.Is(err, ErrSizeMismatch), errors.Is(err, ErrBadRange), errors.As(err, &invalid):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	default:
+		log.Printf("media: upload %s: %v", sha, err)
+		http.Error(w, "could not store the piece", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Upload-Offset", strconv.FormatInt(result.Offset, 10))
+	w.Header().Set("Content-Type", "application/json")
+	status := http.StatusOK
+	if result.Item != nil {
+		status = http.StatusCreated
+		stored(result.Item)
+	}
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]any{"sha256": sha, "offset": result.Offset, "complete": result.Item != nil})
 }
 
 // parseContentRange reads "bytes start-end/total".

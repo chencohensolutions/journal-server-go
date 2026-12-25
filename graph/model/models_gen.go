@@ -750,6 +750,8 @@ type ServerInfo struct {
 	SoundFolders bool `json:"soundFolders"`
 	// What this server offers for swaps.
 	Swap *SwapInfo `json:"swap"`
+	// This server can keep the caller's Talk account (talkInvite), and takes StartUploadInput.withoutLocation.
+	Talk bool `json:"talk"`
 }
 
 type SiblingCode struct {
@@ -823,6 +825,10 @@ type StartUploadInput struct {
 	// is kept: it is answered as its FLAC or JPEG XL (missingMedia, startUpload, media, verify), so neither is sent again.
 	// A WAV or JPEG photo uploaded as it is, the server keeps as FLAC or JPEG XL.
 	EncodedFrom *EncodedFromInput `json:"encodedFrom,omitempty"`
+	// Of a photo or video with a location: the same file without it, as Android gives it to other apps. A file Talk sent
+	// without its location is then known to be this one, and only this one is kept. Sent for a file the server has already,
+	// it is recorded there. Only with serverInfo.talk.
+	WithoutLocation *WithoutLocationInput `json:"withoutLocation,omitempty"`
 }
 
 // What the user's originals take up on the server (sidecars and previews not counted).
@@ -889,6 +895,23 @@ type Swaps struct {
 	Offers []*SwapOffer `json:"offers"`
 }
 
+type TalkInvite struct {
+	// ptt://journal?code=…&id=…&key=…&address=…&user=…, for the Talk app (opened, or as a QR code).
+	Link      string    `json:"link"`
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type TalkLink struct {
+	// The Talk account, as its server names it.
+	Name    string    `json:"name"`
+	AddedAt time.Time `json:"addedAt"`
+	// Files here that were in Talk messages, the user's own photos among them.
+	Files int `json:"files"`
+	// When the last was added; null before the first.
+	LastAddedAt *time.Time `json:"lastAddedAt,omitempty"`
+}
+
 type TextLine struct {
 	// The line's words in reading order (Hebrew in logical order, as it is stored and typed).
 	Text string `json:"text"`
@@ -915,6 +938,12 @@ type UploadRejected struct {
 }
 
 func (UploadRejected) IsStartUploadResult() {}
+
+// The same photo or video with only its location taken out, as Android gives it to other apps.
+type WithoutLocationInput struct {
+	Sha256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
 
 type ChangeKind string
 

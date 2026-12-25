@@ -92,6 +92,14 @@ func (v view) changePage(items []media.Item, next string, remaining int) *model.
 			changes = append(changes, &model.Change{Kind: model.ChangeKindMedia, Deleted: true, Hidden: hidden,
 				Path: "media/" + item.Sidecar.Facts.EncodedFrom.Sha256})
 		}
+		// What gave way to this file (a Talk preview to its original) is gone from now on too.
+		for _, r := range item.Sidecar.ReplacedFiles() {
+			for _, sha := range []string{r.Sha256, r.EncodedFrom} {
+				if sha != "" {
+					changes = append(changes, &model.Change{Kind: model.ChangeKindMedia, Deleted: true, Hidden: hidden, Path: "media/" + sha})
+				}
+			}
+		}
 		change := &model.Change{Kind: model.ChangeKindMedia, Path: "media/" + item.Sha256()}
 		if v.hides(item) {
 			change.Deleted = true

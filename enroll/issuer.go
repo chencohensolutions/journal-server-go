@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -126,7 +127,7 @@ func (i *Issuer) IssuePeer(csr *x509.CertificateRequest, name, owner string) (*x
 	return i.issue(csr, subject)
 }
 
-// PeerOwner is the user a peer certificate belongs to, "" for one of the server's.
+// PeerOwner is the user a peer's or Talk server's certificate belongs to, "" for one of the server's peers.
 func PeerOwner(cert *x509.Certificate) string {
 	if len(cert.Subject.Organization) == 1 {
 		return cert.Subject.Organization[0]
@@ -142,6 +143,21 @@ func IsPeer(cert *x509.Certificate) bool {
 		}
 	}
 	return false
+}
+
+// TalkUnit marks the certificate of a user's Talk server (OU), which keeps their Talk account here (docs/talk.md). It
+// reaches only /talk/, for the user its O names.
+const TalkUnit = "journal-talk"
+
+// IssueTalk signs the client certificate of owner's Talk server. Its CN is no user's name can be: a space ends it.
+func (i *Issuer) IssueTalk(csr *x509.CertificateRequest, owner string) (*x509.Certificate, error) {
+	return i.issue(csr, pkix.Name{CommonName: "talk of " + owner + " ", OrganizationalUnit: []string{TalkUnit},
+		Organization: []string{owner}})
+}
+
+// IsTalk reports whether cert is a Talk server's certificate.
+func IsTalk(cert *x509.Certificate) bool {
+	return slices.Contains(cert.Subject.OrganizationalUnit, TalkUnit)
 }
 
 func (i *Issuer) issue(csr *x509.CertificateRequest, subject pkix.Name) (*x509.Certificate, error) {

@@ -41,7 +41,7 @@ type AudioHiding struct {
 // DefaultAudio hides every sound recording until the user shows them.
 var DefaultAudio = AudioHiding{Recordings: true, Calls: true, VoiceMessages: true}
 
-// The audio collections: a phone call, a WhatsApp voice message, and any other recording.
+// The audio collections: a phone call, a WhatsApp or Talk voice message, and any other recording.
 const (
 	AudioRecordings    = "recordings"
 	AudioCalls         = "calls"
@@ -54,6 +54,12 @@ const (
 func AudioCollectionOf(facts Facts) string {
 	if facts.Kind != KindAudio {
 		return ""
+	}
+	if facts.FromTalk() {
+		if facts.Call != nil {
+			return AudioCalls
+		}
+		return AudioVoiceMessages
 	}
 	if facts.Source != nil {
 		switch NormalizeSource(*facts.Source) {

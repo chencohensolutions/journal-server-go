@@ -83,6 +83,8 @@ type AppConfig struct {
 	PeersFolder string `json:"peers_folder"`
 	// Registry of the peers that keep copies here (default peers.json).
 	PeersFile string `json:"peers_file"`
+	// Registry of the users' connected Talk accounts (default talk.json; docs/talk.md).
+	TalkFile string `json:"talk_file"`
 	// The users' copy keys for encrypted copies, the public half only (default certs/copy-keys).
 	CopyKeysDir string `json:"copy_keys_dir"`
 	// Loopback-only listener for the admin GraphQL API (default 127.0.0.1:8081).
@@ -172,6 +174,7 @@ const (
 	DefaultCopyAt         = "03:30"
 	DefaultPeersDir       = "certs/peers"
 	DefaultPeersFile      = "peers.json"
+	DefaultTalkFile       = "talk.json"
 	DefaultCopyKeysDir    = "certs/copy-keys"
 )
 
@@ -230,6 +233,9 @@ func (c AppConfig) WithDefaults() AppConfig {
 	}
 	if c.PeersFile == "" {
 		c.PeersFile = DefaultPeersFile
+	}
+	if c.TalkFile == "" {
+		c.TalkFile = DefaultTalkFile
 	}
 	if c.CopyKeysDir == "" {
 		c.CopyKeysDir = DefaultCopyKeysDir

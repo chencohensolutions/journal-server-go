@@ -143,29 +143,29 @@ func (s *Store) replaceByJXL(jpeg Item, from, sha string, size int64) (Item, err
 	item := &Item{Path: dirRel + "/" + name, Sidecar: sidecar}
 	s.indexItem(item) // and the JPEG leaves the index
 	s.wrote(item)
-	s.relinkToJXL(old.Sha256, item, now)
+	s.relink(old.Sha256, item, now)
 	return *item, nil
 }
 
-// relinkToJXL has the edits and paired files (a RAW's JPEG, a Live Photo's still) that named the JPEG jpegSha name its
-// JPEG XL jxl. Callers hold s.mu, in a turn.
-func (s *Store) relinkToJXL(jpegSha string, jxl *Item, now time.Time) {
-	sha := jxl.Sidecar.Sha256
+// relink has the edits and paired files (a RAW's JPEG, a Live Photo's still) that named the file oldSha name the one that
+// took its place: a JPEG's JPEG XL, or a Talk preview's original. Callers hold s.mu, in a turn.
+func (s *Store) relink(oldSha string, to *Item, now time.Time) {
+	sha := to.Sidecar.Sha256
 	for _, other := range s.items {
 		f := other.Sidecar.Facts
-		if (f.VersionOf == nil || *f.VersionOf != jpegSha) && (f.PairedWith == nil || *f.PairedWith != jpegSha) {
+		if (f.VersionOf == nil || *f.VersionOf != oldSha) && (f.PairedWith == nil || *f.PairedWith != oldSha) {
 			continue
 		}
 		changed := other.Sidecar
-		if f.VersionOf != nil && *f.VersionOf == jpegSha {
+		if f.VersionOf != nil && *f.VersionOf == oldSha {
 			changed.Facts.VersionOf = &sha
 		}
-		if f.PairedWith != nil && *f.PairedWith == jpegSha {
+		if f.PairedWith != nil && *f.PairedWith == oldSha {
 			changed.Facts.PairedWith = &sha
 		}
 		changed.Facts.CorrectedAt = &now
 		if err := s.rewriteSidecar(other, changed); err != nil {
-			log.Printf("media: %s named a JPEG kept as %s; it still names the JPEG: %v", other.Path, jxl.Path, err)
+			log.Printf("media: %s named a file that %s took the place of, and still names it: %v", other.Path, to.Path, err)
 		}
 	}
 }
@@ -282,7 +282,7 @@ func (s *Store) finishReplacing(r replacing) error {
 	item := &Item{Path: r.JXL, Sidecar: sidecar}
 	s.indexItem(item)
 	s.wrote(item)
-	s.relinkToJXL(r.JPEGSha, item, s.now().UTC())
+	s.relink(r.JPEGSha, item, s.now().UTC())
 	log.Printf("media: %s was being kept as JPEG XL when a run stopped; finished, as %s", r.JPEG, r.JXL)
 	return nil
 }

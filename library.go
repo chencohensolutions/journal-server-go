@@ -129,6 +129,14 @@ func loadJXL(config auth.AppConfig, library *media.Library) *media.JXL {
 	return jxl
 }
 
+// comparePicturesWith has every store tell whether a Talk preview and an original are one picture with what the previews
+// use; without libvips (or ffmpeg, for videos) it can't be told, and both are kept.
+func comparePicturesWith(library *media.Library, previews *media.Previews) {
+	for _, user := range library.Users() {
+		library.Store(user).Alike = previews.Alike
+	}
+}
+
 // readCamerasWith has every store read new files' cameras (media.ReadCamera) with what the previews use: libvips in
 // the server, or vipsheader with "vips_as_program", and ffprobe.
 func readCamerasWith(library *media.Library, previews *media.Previews) {

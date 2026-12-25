@@ -18,6 +18,7 @@ import (
 // JPEG XL (the owner's choice, Oct 28, 2026): the one thing a copy deletes. Only when it really is the same file:
 // the copy's JPEG has the sha256 the JPEG XL's encodedFrom names, and the copy's JPEG XL, decoded with libjxl, makes
 // that JPEG byte for byte. Without libjxl, or when either check fails, the JPEG stays.
+// A Talk preview leaves the copy likewise once the copy has its original (dropReplaced).
 
 // dropJPEG deletes from the copy the JPEG that item, a JPEG XL already in the copy, was kept from, and its sidecar;
 // it returns the bytes freed (0 when the copy has no such JPEG). names caches the copy's month folders' file names for
@@ -77,12 +78,52 @@ func (c *Copier) dropJPEG(item media.Item, names map[string][]string) (int64, er
 	return c.removeJPEG(rel, from.Sha256, from.Size)
 }
 
+// dropReplaced deletes from the copy a file that gave way to item in the data folder (a Talk preview, or a photo without
+// its location; docs/talk.md), once the copy's item is whole. It returns the bytes freed, 0 when the copy has no such
+// file.
+func (c *Copier) dropReplaced(item media.Item, r media.ReplacedFile) (int64, error) {
+	c.mu.Lock()
+	done := c.dropped[r.Sha256]
+	c.mu.Unlock()
+	if done || r.Path == "" {
+		return 0, nil
+	}
+	if sha, err := c.sidecarSha(r.Path + ".json"); errors.Is(err, fs.ErrNotExist) || err == nil && sha != r.Sha256 {
+		c.markDropped(r.Sha256) // never copied, dropped before, or another file has its name now
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	hash := func(rel string) (string, int64, error) { return hashOf(c.dest(), rel) }
+	if hasher, ok := c.dest().(remoteHasher); ok {
+		hash = hasher.Sha256
+	}
+	if sum, _, err := hash(item.Path); err != nil {
+		return 0, err
+	} else if sum != item.Sha256() {
+		return 0, fmt.Errorf("it stays in the copy: the copy's %s, which replaced it, isn't whole", item.Path)
+	}
+	return c.removeJPEG(r.Path, r.Sha256, r.Size)
+}
+
+// Holds reports whether the copy has item, and its sidecar, as the data folder does.
+func (c *Copier) Holds(item media.Item) bool {
+	if c.Ready() != nil {
+		return false
+	}
+	if needed, err := c.originalNeeded(item); err != nil || needed {
+		return false
+	}
+	needed, err := c.smallNeeded(item.Path + ".json")
+	return err == nil && !needed
+}
+
 // remoteHasher is a target that hashes its own files (a peer).
 type remoteHasher interface {
 	Sha256(path string) (string, int64, error)
 }
 
-// removeJPEG deletes the checked JPEG at rel from the copy: its sidecar first, as the data folder does, so what a
+// removeJPEG deletes the checked JPEG (or replaced file) at rel from the copy: its sidecar first, as the data folder does, so what a
 // stop leaves is a file no sidecar names.
 func (c *Copier) removeJPEG(rel, sha string, size int64) (int64, error) {
 	if err := c.dest().Remove(rel + ".json"); err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -62,6 +62,7 @@ func serve(ctx context.Context, config auth.AppConfig, stopped func()) {
 	go maintainLibrary(config, library)
 	previews := newPreviews(config)
 	readCamerasWith(library, previews)
+	comparePicturesWith(library, previews)
 	loadJXL(config, library)
 	ix := openIndexes(config, library, previews)
 	var refreshIndexes func()
@@ -85,6 +86,11 @@ func serve(ctx context.Context, config auth.AppConfig, stopped func()) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	talkHost, err := openTalk(config, enrollment.Issuer, library)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go deleteReplacedHourly(running, library, copySet.all)
 	unmapped := make(chan struct{}) // the router's port mapping is removed on stop, before the process ends
 	if d, err := openDiscovery(config); err != nil {
 		log.Printf("Discovery is off: %v", err)
@@ -94,6 +100,7 @@ func serve(ctx context.Context, config auth.AppConfig, stopped func()) {
 		if host != nil {
 			host.Discovery = d.forPeers
 		}
+		talkHost.Discovery = d.forPeers
 		mapPort(running, config, d, unmapped)
 		go d.publisher.Run(running)
 		go askPeerAddressesEvery(running, config, d)
@@ -120,7 +127,7 @@ func serve(ctx context.Context, config auth.AppConfig, stopped func()) {
 
 	server := &http.Server{
 		Addr:      ":" + config.Port,
-		Handler:   newMux(config, enrollment, library, previews, ix, copyRunner{running, copySet}, host, swaps),
+		Handler:   newMux(config, enrollment, library, previews, ix, copyRunner{running, copySet}, host, swaps, talkService{talkHost, selfFromDiscovery(config)}),
 		TLSConfig: tlsConfig,
 		HTTP2:     &http.HTTP2Config{MaxReceiveBufferPerStream: h2ReceiveWindow, MaxReceiveBufferPerConnection: h2ReceiveWindow},
 		// No overall read or write timeout: uploads and video streams take as long as they take.
@@ -233,7 +240,7 @@ const (
 // newMux is the routing table. Every route but the playground goes through identify; only /query lets
 // anonymous clients in (for the @public enrollment fields). The media routes need a certificate.
 func newMux(config auth.AppConfig, enrollment *enroll.Service, library *media.Library, previews *media.Previews, ix indexes,
-	copyRuns resolver.CopyRunner, host *peers.Host, swaps resolver.SwapService) *http.ServeMux {
+	copyRuns resolver.CopyRunner, host *peers.Host, swaps resolver.SwapService, talks talkService) *http.ServeMux {
 	registry := enrollment.Registry
 	withUser := func(next http.Handler) http.Handler { return identify(config, registry, false, next) }
 	userStore := func(r *http.Request) *media.Store {
@@ -250,12 +257,19 @@ func newMux(config auth.AppConfig, enrollment *enroll.Service, library *media.Li
 	}
 	mux.Handle("/query", withDeadlines(queryReadTimeout, queryWriteTimeout,
 		gzipped(identify(config, registry, true, limitBody(anonymousQueryBytes, queryBytes,
-			newGraphQLServer(enrollment, library, previews, ix, local, copyRuns, swaps))))))
+			newGraphQLServer(enrollment, library, previews, ix, local, copyRuns, swaps, talks))))))
 	// The nudity scan, faces and search read a finished upload right away.
 	var wake []func()
 	if ix.reader != nil {
 		wake = append(wake, ix.reader.Wake)
 	}
+	// A user's Talk server keeping their account here (docs/talk.md), with a certificate of its own.
+	talks.host.Kept = func() {
+		for _, fn := range wake {
+			fn()
+		}
+	}
+	talks.host.Mount(mux)
 	upload := withUser(then(media.UploadHandler(userStore), wake...))
 	mux.Handle("PUT /upload/{sha256}", upload)
 	mux.Handle("HEAD /upload/{sha256}", upload)
@@ -277,12 +291,12 @@ func newMux(config auth.AppConfig, enrollment *enroll.Service, library *media.Li
 }
 
 func newGraphQLServer(enrollment *enroll.Service, library *media.Library, previews *media.Previews, ix indexes, local *localindex.Server,
-	copyRuns resolver.CopyRunner, swaps resolver.SwapService) *handler.Server {
+	copyRuns resolver.CopyRunner, swaps resolver.SwapService, talks resolver.TalkService) *handler.Server {
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{
 		Resolvers: &resolver.Resolver{Enrollment: enrollment, Library: library, Search: ix.search, Faces: ix.faces,
 			TextInPhotos: ix.ocr, SimilarPhotos: ix.similar, AestheticScores: ix.aesthetic, NudityScan: ix.nudity != nil,
 			Previews: previews, Version: serverVersion(), Local: local, IndexRuns: ix.runs, Copies: copyRuns,
-			Discovery: forPhones, SwapSetup: swaps},
+			Discovery: forPhones, SwapSetup: swaps, TalkSetup: talks},
 		Directives: generated.DirectiveRoot{Public: auth.PassThroughDirective},
 	}))
 	srv.AddTransport(transport.Options{})
