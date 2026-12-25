@@ -2,6 +2,8 @@ package bundle
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,5 +48,31 @@ func TestPackagesNeedAPackagersSignature(t *testing.T) {
 	}
 	if err := checkSignature(path, nil, keys); err == nil {
 		t.Error("no signature: taken")
+	}
+}
+
+func TestAPackagesSignatureIsInTheListOrBesideIt(t *testing.T) {
+	repo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/libvips.pkg.tar.zst.sig" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte("beside"))
+	}))
+	defer repo.Close()
+	dir := t.TempDir()
+	get := func(file, listed string) (string, error) {
+		p := &msys2Package{file: file, signature: []byte(listed)}
+		signature, err := signatureOf(t.Context(), repo.URL+"/", p, filepath.Join(dir, file))
+		return string(signature), err
+	}
+	if got, err := get("libvips.pkg.tar.zst", "listed"); err != nil || got != "listed" {
+		t.Errorf("in the list: %q, %v", got, err)
+	}
+	if got, err := get("libvips.pkg.tar.zst", ""); err != nil || got != "beside" {
+		t.Errorf("beside the package: %q, %v", got, err)
+	}
+	if got, err := get("libheif.pkg.tar.zst", ""); err == nil {
+		t.Errorf("nowhere: %q taken", got)
 	}
 }

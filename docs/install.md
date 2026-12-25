@@ -37,7 +37,8 @@ the server logs a WARNING at start when the libvips it found is not its own `vip
 
 Every download is checked against a sha256 its source publishes (or one kept in `bundle/`), and is kept between
 runs in `%LOCALAPPDATA%\journal-server`. MSYS2's packages (libvips and what it needs) are also checked against
-their PGP signatures by MSYS2's packagers, whose public keys are kept in `bundle/msys2keys/` (Nov 19, 2026): the
+their PGP signatures by MSYS2's packagers, whose public keys are kept in `bundle/msys2keys/` (Nov 19, 2026; the
+signature is in the repository's list, or in the `.sig` file beside the package when the list leaves it out): the
 sha256 comes from the same mirror as the package, so on its own it proves nothing about a mirror that was changed.
 ONNX Runtime is the NuGet package of `RuntimeVersion`, pinned by its sha256 (`runtimeSha256` in `bundle/onnx.go`).
 
