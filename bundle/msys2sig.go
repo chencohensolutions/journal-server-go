@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -40,7 +41,20 @@ var msys2Keys = sync.OnceValues(func() (openpgp.EntityList, error) {
 	return keys, nil
 })
 
-// checkMSYS2Signature reports whether signature (a detached OpenPGP signature, as the repository's list gives it)
+// signatureOf returns the packager's signature of p, whose file is at archive: the one the repository's list carries,
+// or, since the list stopped carrying them (seen Dec 25, 2026), the .sig file beside the package.
+func signatureOf(ctx context.Context, repo string, p *msys2Package, archive string) ([]byte, error) {
+	if len(p.signature) > 0 {
+		return p.signature, nil
+	}
+	path := archive + ".sig"
+	if err := download(ctx, repo+p.file+".sig", path, ""); err != nil {
+		return nil, fmt.Errorf("the package's signature: %w", err)
+	}
+	return os.ReadFile(path)
+}
+
+// checkMSYS2Signature reports whether signature (a detached OpenPGP signature, from signatureOf)
 // is one of MSYS2's packagers' over the file at path.
 func checkMSYS2Signature(path string, signature []byte) error {
 	return checkSignature(path, signature, msys2Keys)

@@ -29,7 +29,8 @@ var vipsWanted = []string{
 type msys2Package struct {
 	name, file, sha256 string
 	depends, provides  []string
-	// The packager's signature of the file (%PGPSIG%), checked against msys2keys before the file is used.
+	// The packager's signature of the file (%PGPSIG%), checked against msys2keys before the file is used. Empty when
+	// the list leaves signatures out: then it is the file's .sig beside it (signatureOf).
 	signature []byte
 }
 
@@ -71,7 +72,11 @@ func Vips(ctx context.Context, dir string) error {
 		}
 		// The sha256 comes from the repository's list, which isn't signed: the packager's signature is what says
 		// the file is MSYS2's.
-		if err := checkMSYS2Signature(archive, p.signature); err != nil {
+		signature, err := signatureOf(ctx, msys2Repo, p, archive)
+		if err != nil {
+			return err
+		}
+		if err := checkMSYS2Signature(archive, signature); err != nil {
 			os.Remove(archive)
 			return fmt.Errorf("%s: %w", p.file, err)
 		}
