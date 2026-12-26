@@ -355,6 +355,9 @@ func (s *Store) finishTalk(file TalkFile) (*Item, error) {
 		return nil, err
 	}
 	req.TakenAt = taken // Talk knows when; a voice message's own file says when it was packed
+	if req.Location == nil {
+		req.Location = ReadLocation(context.Background(), s.CameraTools.WithFFprobe(s.FFprobe), from, req.Kind)
+	}
 	req.replaces = s.replacedBy(from, req)
 	var item *Item
 	err = s.Turn(func() error {
@@ -568,6 +571,9 @@ func (s *Store) absorb(sidecar *Sidecar, replaced []string) {
 			r.EncodedFrom = e.Sha256
 		}
 		talk.addReplaced(r)
+		if sidecar.Facts.Location == nil { // a preview may say where, and an original Android took the place out of not
+			sidecar.Facts.Location = old.Sidecar.Facts.Location
+		}
 		if sidecar.Privacy == nil {
 			sidecar.Privacy = old.Sidecar.Privacy
 		}

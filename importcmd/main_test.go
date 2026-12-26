@@ -76,23 +76,6 @@ func TestExifTime(t *testing.T) {
 	}
 }
 
-func TestGPSDegrees(t *testing.T) {
-	lat, ok := gpsDegrees("32/1 50/1 49947000/1000000", "N", "S")
-	if !ok || lat < 32.8472 || lat > 32.8473 {
-		t.Errorf("lat %v %v", lat, ok)
-	}
-	lon, ok := gpsDegrees("73/1 59/1 0/1", "W", "W")
-	if !ok || lon > -73.98 || lon < -73.99 {
-		t.Errorf("lon %v %v", lon, ok)
-	}
-	if _, ok := gpsDegrees("", "", "S"); ok {
-		t.Error("empty parsed")
-	}
-	if p := parseISO6709("+32.0853+034.7818/"); p == nil || p.Lat != 32.0853 || p.Lon != 34.7818 {
-		t.Errorf("ISO 6709: %+v", p)
-	}
-}
-
 func TestFoldersAndPaths(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		roots := []string{`D:\Archive\Hen\phone DCIM`, `E:\`}

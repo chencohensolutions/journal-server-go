@@ -60,28 +60,38 @@ func ReadCamera(ctx context.Context, tools CameraTools, path string, kind Kind) 
 	case KindAudio:
 		return nil
 	case KindVideo:
-		return videoCamera(ctx, tools.ffprobe, path)
+		return CameraFromTags(videoTags(ctx, tools.ffprobe, path))
 	}
+	fields := photoFields(ctx, tools, path, "exif-ifd0-Make", "exif-ifd0-Model")
+	return newCamera(fields["exif-ifd0-Make"], fields["exif-ifd0-Model"])
+}
+
+// photoFields reads the EXIF fields called names from the photo at path, as ReadCamera describes; nil when none can be.
+func photoFields(ctx context.Context, tools CameraTools, path string, names ...string) map[string]string {
 	if exif, err := TiffExif(path); err == nil {
-		if c := newCamera(exif["exif-ifd0-Make"], exif["exif-ifd0-Model"]); c != nil {
-			return c
+		for _, name := range names {
+			if strings.Trim(exif[name], "\x00 ") != "" {
+				return exif
+			}
 		}
 	}
 	if tools.lib != nil {
-		var c *Camera
+		fields := map[string]string{}
 		err := tools.lib.onThread(func() error {
 			img, err := tools.lib.load(path)
 			if err != nil {
 				return err
 			}
 			defer img.Release()
-			maker, _ := img.getString("exif-ifd0-Make")
-			model, _ := img.getString("exif-ifd0-Model")
-			c = newCamera(exifText(maker), exifText(model))
+			for _, name := range names {
+				if value, ok := img.getString(name); ok {
+					fields[name] = exifText(value)
+				}
+			}
 			return nil
 		})
 		if err == nil {
-			return c
+			return fields
 		}
 	}
 	if tools.vipsheader != "" {
@@ -95,7 +105,7 @@ func ReadCamera(ctx context.Context, tools CameraTools, path string, kind Kind) 
 				fields[name] = exifText(value)
 			}
 		}
-		return newCamera(fields["exif-ifd0-Make"], fields["exif-ifd0-Model"])
+		return fields
 	}
 	return nil
 }
@@ -107,8 +117,8 @@ func exifText(value string) string {
 	return strings.TrimSpace(text)
 }
 
-// videoCamera reads a video's camera from its tags with ffprobe (CameraFromTags).
-func videoCamera(ctx context.Context, ffprobe, path string) *Camera {
+// videoTags reads the tags of a video's container with ffprobe; nil when it can't.
+func videoTags(ctx context.Context, ffprobe, path string) map[string]string {
 	if ffprobe == "" {
 		return nil
 	}
@@ -125,7 +135,7 @@ func videoCamera(ctx context.Context, ffprobe, path string) *Camera {
 	if json.Unmarshal(out, &probe) != nil {
 		return nil
 	}
-	return CameraFromTags(probe.Format.Tags)
+	return probe.Format.Tags
 }
 
 // CameraFromTags is a video's camera from its container's tags as ffprobe shows them: Android's
