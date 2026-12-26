@@ -4,19 +4,24 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 )
 
-// TiffExif reads the camera (make and model), EXIF dates and GPS position of a TIFF-based file (DNG), which vipsheader doesn't show
-// for them, as the fields vipsheader names for JPEG and HEIC ("exif-ifd2-DateTimeOriginal": "2025:12:04
+// TiffExif reads the camera (make and model), EXIF dates and GPS position of a TIFF-based file (DNG) or of a JPEG XL's
+// Exif box (Talk's previews carry one), which vipsheader doesn't show for them, as the fields vipsheader names for JPEG and HEIC ("exif-ifd2-DateTimeOriginal": "2025:12:04
 // 14:28:36", "exif-ifd3-GPSLatitude": "32/1 50/1 49947000/1000000").
 func TiffExif(path string) (map[string]string, error) {
-	f, err := os.Open(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer file.Close()
+	var f io.ReaderAt = file
+	if box := jxlExif(file); box != nil {
+		f = box
+	}
 	header := make([]byte, 8)
 	if _, err := f.ReadAt(header, 0); err != nil {
 		return nil, err
@@ -124,4 +129,54 @@ func TiffExif(path string) (map[string]string, error) {
 		}
 	}
 	return fields, nil
+}
+
+// jxlExif is the TIFF block in the Exif box of the JPEG XL container f; nil for any other file, or one without it. A
+// box compressed with Brotli isn't read.
+func jxlExif(f io.ReaderAt) io.ReaderAt {
+	at := func(offset int64, n int) []byte {
+		b := make([]byte, n)
+		if _, err := f.ReadAt(b, offset); err != nil {
+			return nil
+		}
+		return b
+	}
+	if string(at(0, 12)) != "\x00\x00\x00\x0cJXL \r\n\x87\n" {
+		return nil
+	}
+	offset := int64(12)
+	for range 100 { // the boxes: a size with its own 8 bytes in it, a name, and what is in it
+		head := at(offset, 8)
+		if head == nil {
+			return nil
+		}
+		size, start := int64(binary.BigEndian.Uint32(head)), int64(8)
+		if size == 1 {
+			long := at(offset+8, 8)
+			if long == nil {
+				return nil
+			}
+			size, start = int64(binary.BigEndian.Uint64(long)), 16
+		}
+		if string(head[4:]) == "Exif" {
+			// Four bytes say where in the box the TIFF block begins.
+			skip := at(offset+start, 4)
+			if skip == nil {
+				return nil
+			}
+			start += 4 + int64(binary.BigEndian.Uint32(skip))
+			if size == 0 {
+				size = 1 << 40 // to the end of the file
+			}
+			if start >= size {
+				return nil
+			}
+			return io.NewSectionReader(f, offset+start, size-start)
+		}
+		if size < start || size > 1<<40 { // 0 is the last box
+			return nil
+		}
+		offset += size
+	}
+	return nil
 }

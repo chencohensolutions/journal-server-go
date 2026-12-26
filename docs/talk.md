@@ -59,6 +59,10 @@ which messages it was in:
 }
 ```
 
+Where it was taken and with what camera are read from the file itself (`media/location.go`, `media/camera.go`), as for an
+import: a photo's EXIF, also in a JPEG XL preview's `Exif` box (`media/tiffexif.go`; libvips doesn't show that one), and a
+video's place. When an original without a place takes a preview's place, it keeps the place the preview had.
+
 ## One file of each thing
 
 Whichever of Talk and the phone's backup comes first, one file is kept (`media/talk.go`):

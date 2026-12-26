@@ -10,15 +10,18 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,6 +319,95 @@ func TestARealPreviewGivesWayToItsOriginal(t *testing.T) {
 	talkDeliver(t, env, server, file, wrong)
 	if item, ok := store.TalkItem(file.Sha256); !ok || item.Sha256() != file.Sha256 {
 		t.Fatalf("another picture was taken for the original: %+v", item)
+	}
+}
+
+// withPlace is the JPEG XL codestream jxl in a container, as Talk makes one, whose EXIF says it was taken at
+// 32°5'7" N, 34°46'54" E by a "samsung" "SM-S931B".
+func withPlace(jxl []byte) []byte {
+	be := binary.BigEndian
+	entry := func(tag, typ uint16, count uint32, value []byte) []byte {
+		b := be.AppendUint32(be.AppendUint16(be.AppendUint16(nil, tag), typ), count)
+		return append(b, append(value, make([]byte, 4-len(value))...)...)
+	}
+	u32 := func(v ...uint32) (b []byte) {
+		for _, n := range v {
+			b = be.AppendUint32(b, n)
+		}
+		return b
+	}
+	table := func(entries ...[]byte) []byte {
+		return append(append(be.AppendUint16(nil, uint16(len(entries))), bytes.Join(entries, nil)...), 0, 0, 0, 0)
+	}
+	// The first table at 8 (3 entries, 42 bytes), its words at 50, the place's table at 68 (4 entries, 54 bytes), its numbers at 122.
+	tiff := append([]byte("MM\x00\x2a"), u32(8)...)
+	tiff = append(tiff, table(entry(0x010F, 2, 8, u32(50)), entry(0x0110, 2, 9, u32(58)), entry(0x8825, 4, 1, u32(68)))...)
+	tiff = append(tiff, "samsung\x00SM-S931B\x00\x00"...)
+	tiff = append(tiff, table(entry(1, 2, 2, []byte("N")), entry(2, 5, 3, u32(122)), entry(3, 2, 2, []byte("E")), entry(4, 5, 3, u32(146)))...)
+	tiff = append(tiff, u32(32, 1, 5, 1, 7, 1, 34, 1, 46, 1, 54, 1)...)
+	box := func(name string, data ...[]byte) []byte {
+		all := bytes.Join(data, nil)
+		return append(append(u32(uint32(len(all)+8)), name...), all...)
+	}
+	return slices.Concat(box("JXL ", []byte("\r\n\x87\n")), box("ftyp", []byte("jxl \x00\x00\x00\x00jxl ")),
+		box("Exif", u32(0), tiff), box("jxlc", jxl))
+}
+
+// Talk's previews carry their original's EXIF, and its clips the place: Journal reads where from the file itself, and
+// an original that comes without its place keeps the preview's.
+func TestATalkFileSaysWhereItWasTaken(t *testing.T) {
+	env := newTestEnv(t)
+	store := env.library.Store("hen")
+	server := connectTalk(t, env, env.enrolledClient(t))
+	near := func(name string, item media.Item) {
+		t.Helper()
+		if p := item.Sidecar.Facts.Location; p == nil || math.Abs(p.Lat-32.0853) > 0.001 || math.Abs(p.Lon-34.7817) > 0.001 {
+			t.Errorf("%s was taken at %+v", name, p)
+		}
+	}
+	ms := int64(1000)
+	const pattern = "testsrc2=s=640x480:d=1:r=10"
+	clip := ffmpegFile(t, "c.mp4", pattern, "640:480", "-t", "1", "-pix_fmt", "yuv420p", "-metadata", "location=+32.0853+034.7817/")
+	whole := ffmpegFile(t, "o.mp4", pattern, "1280:960", "-t", "1", "-pix_fmt", "yuv420p")
+	video := talkTestFile(clip, "party.mp4", "video/mp4", media.KindVideo)
+	video.DurationMs, video.PreviewOf = &ms, &media.TalkOriginal{Sha256: sha256Hex(whole), Size: int64(len(whole)), FileName: "party.mp4"}
+	talkDeliver(t, env, server, video, clip)
+	item, _ := store.TalkItem(video.Sha256)
+	near("the clip", item)
+	original := talkTestFile(whole, "party.mp4", "video/mp4", media.KindVideo)
+	original.DurationMs = &ms
+	talkDeliver(t, env, server, original, whole)
+	if item, _ = store.TalkItem(video.Sha256); item.Sha256() != original.Sha256 {
+		t.Fatal("the original didn't take the clip's place")
+	}
+	near("the original", item)
+
+	vips, err := exec.LookPath("vips")
+	if err != nil {
+		t.Skip("no vips")
+	}
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "p.jpg"), filepath.Join(dir, "p.jxl")
+	if err := os.WriteFile(in, ffmpegFile(t, "p.jpg", pattern, "640:480", "-frames:v", "1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if msg, err := exec.Command(vips, "copy", in, out).CombinedOutput(); err != nil {
+		t.Skipf("vips can't make a JPEG XL: %s", msg)
+	}
+	jxl, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(jxl, []byte("\xff\x0a")) {
+		t.Skip("vips made a container")
+	}
+	jxl = withPlace(jxl)
+	photo := talkTestFile(jxl, "beach.jxl", "image/jxl", media.KindPhoto)
+	talkDeliver(t, env, server, photo, jxl)
+	item, _ = store.TalkItem(photo.Sha256)
+	near("the preview", item)
+	if c := item.Sidecar.Facts.Camera; c == nil || c.Model != "SM-S931B" || *item.Sidecar.Facts.Source != media.SourceTalk {
+		t.Errorf("camera %+v, source %v", c, item.Sidecar.Facts.Source)
 	}
 }
 

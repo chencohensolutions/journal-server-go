@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -90,11 +89,7 @@ func (im *importer) photoFacts(ctx context.Context, path string, f *facts) {
 		f.width, f.height = &width, &height
 	}
 
-	lat, okLat := gpsDegrees(fields["exif-ifd3-GPSLatitude"], fields["exif-ifd3-GPSLatitudeRef"], "S")
-	lon, okLon := gpsDegrees(fields["exif-ifd3-GPSLongitude"], fields["exif-ifd3-GPSLongitudeRef"], "W")
-	if okLat && okLon && (lat != 0 || lon != 0) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 {
-		f.location = &media.GeoPoint{Lat: lat, Lon: lon}
-	}
+	f.location = media.LocationFromEXIF(fields)
 }
 
 // nameFirst picks the date: the file name's, or the metadata's when they show the same local time
@@ -170,9 +165,7 @@ func (im *importer) videoFacts(ctx context.Context, path string, f *facts) {
 		length = time.Duration(ms) * time.Millisecond
 	}
 	f.camera = media.CameraFromTags(probe.Format.Tags)
-	if iso6709 := probe.Format.Tags["location"]; iso6709 != "" {
-		f.location = parseISO6709(iso6709)
-	}
+	f.location = media.LocationFromTags(probe.Format.Tags)
 
 	named := timeInName(filepath.Base(path))
 	var apple, created *time.Time
@@ -236,42 +229,3 @@ func timeInName(name string) *time.Time { return media.TimeInName(name, time.Loc
 
 // plausible rules out empty dates and dates in the future (media.Plausible).
 func plausible(t time.Time) bool { return media.Plausible(t) }
-
-// gpsDegrees parses EXIF's degrees, minutes and seconds ("32/1 50/1 49947000/1000000"), negative when
-// ref is negativeRef ("S" or "W").
-func gpsDegrees(value, ref, negativeRef string) (float64, bool) {
-	parts := strings.Fields(value)
-	if len(parts) != 3 {
-		return 0, false
-	}
-	var degrees float64
-	for i, part := range parts {
-		num, den, ok := strings.Cut(part, "/")
-		n, errN := strconv.ParseFloat(num, 64)
-		d, errD := strconv.ParseFloat(den, 64)
-		if !ok || errN != nil || errD != nil || d == 0 {
-			return 0, false
-		}
-		degrees += n / d / []float64{1, 60, 3600}[i]
-	}
-	if strings.EqualFold(ref, negativeRef) {
-		degrees = -degrees
-	}
-	return degrees, true
-}
-
-// iso6709Point matches a video's location tag, "+32.0853+034.7818/" or "+32.0853+034.7818+012.000/".
-var iso6709Point = regexp.MustCompile(`^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)`)
-
-func parseISO6709(value string) *media.GeoPoint {
-	m := iso6709Point.FindStringSubmatch(value)
-	if m == nil {
-		return nil
-	}
-	lat, errLat := strconv.ParseFloat(m[1], 64)
-	lon, errLon := strconv.ParseFloat(m[2], 64)
-	if errLat != nil || errLon != nil || (lat == 0 && lon == 0) || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
-		return nil
-	}
-	return &media.GeoPoint{Lat: lat, Lon: lon}
-}
